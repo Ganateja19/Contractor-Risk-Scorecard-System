@@ -1,0 +1,21 @@
+Total Validated Contractors: 200
+Average Scaled Score: 577.21
+
+--- Score Distribution ---
+count    200.0000
+mean     577.2100
+std       31.4832
+min      511.0000
+25%      556.7500
+50%      572.0000
+75%      592.2500
+max      671.0000
+Name: Scaled_Score, dtype: float64
+
+--- Pipeline Output Sample (Top 5 rows) ---
+   True_Target  Predicted_Prob  Scaled_Score   DebtRatio  MonthlyIncome
+0            0        0.060744         566.0   22.491567    6802.373218
+1            0        0.078482         558.0  163.684262    2007.659994
+2            1        0.232118         522.0    8.532054    1309.211809
+3            0        0.006635         632.0   35.449289    7668.813572
+4            0        0.051193         571.0   33.625823    7220.617532

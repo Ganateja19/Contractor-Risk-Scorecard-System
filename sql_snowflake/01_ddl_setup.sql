@@ -1,0 +1,109 @@
+/* 
+================================================================================
+CONTRACTOR RISK SCORE CARDING SYSTEM - SNOWFLAKE DDL SCRIPT
+================================================================================
+Purpose: Sets up the base tables and views required for the Operational (Power BI) 
+         and Executive (Tableau) dashboards, mirroring the data produced by the 
+         Automated Pipeline.
+================================================================================
+*/
+
+-- 1. DATABASE & SCHEMA SETUP
+CREATE DATABASE IF NOT EXISTS CONTRACTOR_RISK_DB;
+USE DATABASE CONTRACTOR_RISK_DB;
+
+CREATE SCHEMA IF NOT EXISTS ANALYTICS;
+USE SCHEMA ANALYTICS;
+
+-- 2. RAW DATA TABLES
+-- Simulates the landing area for data loaded directly from AWS S3
+CREATE OR REPLACE TABLE RAW_CONTRACTOR_DATA (
+    CONTRACTOR_ID VARCHAR(50) PRIMARY KEY,
+    SERIOUS_DLQ_IN_2YRS INT, -- Target Variable
+    REVOLVING_UTILIZATION_OF_UNSECURED_LINES FLOAT,
+    AGE INT,
+    NUMBER_OF_TIME_30_59_DAYS_PAST_DUE_NOT_WORSE INT,
+    DEBT_RATIO FLOAT,
+    MONTHLY_INCOME FLOAT,
+    NUMBER_OF_OPEN_CREDIT_LINES_AND_LOANS INT,
+    NUMBER_OF_TIMES_90_DAYS_LATE INT,
+    NUMBER_REAL_ESTATE_LOANS_OR_LINES INT,
+    NUMBER_OF_TIME_60_89_DAYS_PAST_DUE_NOT_WORSE INT,
+    NUMBER_OF_DEPENDENTS INT,
+    LOAD_TIMESTAMP TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 3. SCORED OUTCOME TABLES
+-- Simulates the final output after the Python/Alteryx pipeline scoring
+CREATE OR REPLACE TABLE CONTRACTOR_RISK_SCORES (
+    CONTRACTOR_ID VARCHAR(50) PRIMARY KEY,
+    MODEL_SCORE INT, -- Example: Ranging from 300 to 850
+    PREDICTED_DEFAULT_PROB FLOAT,
+    RISK_BAND VARCHAR(20), -- 'Excellent', 'Good', 'Fair', 'Poor', 'High Risk'
+    SCORE_DATE DATE,
+    PIPELINE_RUN_ID VARCHAR(50)
+);
+
+-- =============================================================================
+-- DASHBOARD VIEWS - OPERATIONAL (POWER BI)
+-- =============================================================================
+
+-- View 1: Operational Summary (Latest Scores and Stats)
+CREATE OR REPLACE VIEW VW_OP_DASH_SUMMARY AS
+SELECT 
+    s.CONTRACTOR_ID,
+    s.MODEL_SCORE,
+    s.RISK_BAND,
+    s.SCORE_DATE,
+    s.PREDICTED_DEFAULT_PROB,
+    r.AGE,
+    r.MONTHLY_INCOME,
+    r.DEBT_RATIO
+FROM CONTRACTOR_RISK_SCORES s
+JOIN RAW_CONTRACTOR_DATA r ON s.CONTRACTOR_ID = r.CONTRACTOR_ID
+WHERE s.SCORE_DATE = (SELECT MAX(SCORE_DATE) FROM CONTRACTOR_RISK_SCORES);
+
+-- View 2: Data Quality & Drift Monitor
+CREATE OR REPLACE VIEW VW_OP_DASH_DATA_QUALITY AS
+SELECT 
+    SCORE_DATE,
+    COUNT(*) as TOTAL_SCORED,
+    COUNT(CASE WHEN MODEL_SCORE IS NULL THEN 1 END) as MISSING_SCORES_COUNT,
+    AVG(MODEL_SCORE) as AVERAGE_PORTFOLIO_SCORE,
+    MEDIAN(MODEL_SCORE) as MEDIAN_PORTFOLIO_SCORE,
+    MIN(MODEL_SCORE) as MIN_SCORE,
+    MAX(MODEL_SCORE) as MAX_SCORE
+FROM CONTRACTOR_RISK_SCORES
+GROUP BY SCORE_DATE
+ORDER BY SCORE_DATE DESC;
+
+-- =============================================================================
+-- DASHBOARD VIEWS - EXECUTIVE (TABLEAU)
+-- =============================================================================
+
+-- View 3: Executive Portfolio Risk Aggregation
+CREATE OR REPLACE VIEW VW_EXEC_PORTFOLIO_RISK AS
+SELECT 
+    DATE_TRUNC('MONTH', SCORE_DATE) AS SCORE_MONTH,
+    RISK_BAND,
+    COUNT(CONTRACTOR_ID) AS CONTRACTOR_COUNT,
+    ROUND(COUNT(CONTRACTOR_ID) * 100.0 / SUM(COUNT(CONTRACTOR_ID)) OVER (PARTITION BY DATE_TRUNC('MONTH', SCORE_DATE)), 2) AS PERCENT_OF_PORTFOLIO
+FROM CONTRACTOR_RISK_SCORES
+GROUP BY 1, 2;
+
+-- View 4: Executive Demographic Risk Exposure
+CREATE OR REPLACE VIEW VW_EXEC_DEMO_RISK AS
+SELECT 
+    CASE 
+        WHEN r.AGE < 30 THEN 'Under 30'
+        WHEN r.AGE BETWEEN 30 AND 50 THEN '30-50'
+        WHEN r.AGE > 50 THEN 'Over 50'
+        ELSE 'Unknown'
+    END AS AGE_GROUP,
+    s.RISK_BAND,
+    COUNT(s.CONTRACTOR_ID) AS CONTRACTOR_COUNT,
+    AVG(r.MONTHLY_INCOME) AS AVG_MONTHLY_INCOME
+FROM CONTRACTOR_RISK_SCORES s
+JOIN RAW_CONTRACTOR_DATA r ON s.CONTRACTOR_ID = r.CONTRACTOR_ID
+WHERE s.SCORE_DATE = (SELECT MAX(SCORE_DATE) FROM CONTRACTOR_RISK_SCORES)
+GROUP BY 1, 2;
