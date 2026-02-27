@@ -110,4 +110,3 @@ contractor-risk-scorecard/
 ```
 
 ---
-*Developed by Manasa G.*
